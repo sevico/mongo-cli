@@ -28,9 +28,38 @@ $env:MONGODB_URI = 'mongodb://127.0.0.1:27017/mongo_cli_demo'
 
 The client takes the connection URI from `--uri`, then `MONGODB_URI`, then `mongodb://127.0.0.1:27017`. It selects the target database from `--db`, then the database name in the URI path, then `test`. Authentication follows the URI settings, including `authSource`. Each database operation has a 10-second timeout by default. Adjust it with an option such as `--timeout 30s`.
 
+## Quick Start on Linux
+
+Run `uname -m` to check your architecture. Use `mongo-cli-linux-amd64.tar.gz` on `x86_64` or `mongo-cli-linux-arm64.tar.gz` on `aarch64`. Set `asset` to the matching filename.
+
+```bash
+asset=mongo-cli-linux-amd64.tar.gz
+curl -fL -o "$asset" "https://github.com/sevico/mongo-cli/releases/latest/download/$asset"
+tar -xzf "$asset"
+./mongo-cli --version
+```
+
+Replace the example URI with your MongoDB connection string, then check the connection and start the interactive shell.
+
+```bash
+export MONGODB_URI='mongodb://127.0.0.1:27017/mongo_cli_demo'
+./mongo-cli ping
+./mongo-cli show dbs
+./mongo-cli show collections
+./mongo-cli shell
+```
+
+Enter `exit` to return to Bash. To query `orders` from a script, save the filter to a file and request one document per line with `--output ndjson`.
+
+```bash
+printf '%s\n' '{"status":"paid"}' > paid.ejson
+./mongo-cli --db mongo_cli_demo find orders \
+  --filter-file paid.ejson --limit 10 --output ndjson
+```
+
 ## Interactive Shell
 
-Enter these commands at the prompt after starting `mongo-cli.exe shell`. `use` sets the database for subsequent commands in the current session.
+Enter these commands at the `shell` prompt. `use` sets the database for subsequent commands in the current session.
 
 ```text
 use mongo_cli_demo
@@ -92,6 +121,13 @@ Use Go 1.26 or later. Build from the directory containing `go.mod`.
 ```powershell
 go build -trimpath -o mongo-cli.exe .
 .\mongo-cli.exe --version
+```
+
+On Linux, build and run the executable from the same directory.
+
+```bash
+go build -trimpath -o mongo-cli .
+./mongo-cli --version
 ```
 
 Release binaries use the official MongoDB Go Driver `v2.10.1`. The release workflow runs version and help checks on the target architectures for Windows, Linux, and macOS. The PowerShell integration checks ran against a SCRAM-enabled MongoDB Community 8.0.38 standalone server. They cover writing through the interactive shell and reading the results back with a scripting subcommand, as well as queries, aggregation, inserts, updates, deletes, cursor-returning commands, and Extended JSON round trips.
