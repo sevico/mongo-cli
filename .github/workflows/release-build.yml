@@ -1,0 +1,79 @@
+name: Build release binaries
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version reported by mongo-cli, for example 0.2.0
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  release-binary:
+    name: ${{ matrix.platform }}-${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: windows-2025, platform: windows, goos: windows, arch: amd64}
+          - {runner: windows-11-arm, platform: windows, goos: windows, arch: arm64}
+          - {runner: ubuntu-24.04, platform: linux, goos: linux, arch: amd64}
+          - {runner: ubuntu-24.04-arm, platform: linux, goos: linux, arch: arm64}
+          - {runner: macos-15-intel, platform: macos, goos: darwin, arch: amd64}
+          - {runner: macos-15, platform: macos, goos: darwin, arch: arm64}
+    env:
+      CGO_ENABLED: '0'
+      TARGET_OS: ${{ matrix.goos }}
+      TARGET_ARCH: ${{ matrix.arch }}
+      ASSET_NAME: mongo-cli-${{ matrix.platform }}-${{ matrix.arch }}
+      RELEASE_VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.0'
+          cache: false
+      - name: Verify modules
+        run: go mod verify
+      - name: Build and run the Windows executable
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ((go env GOOS) -ne $env:TARGET_OS -or (go env GOARCH) -ne $env:TARGET_ARCH) {
+            throw 'Go is not running on the requested architecture'
+          }
+          New-Item -Path dist -ItemType Directory | Out-Null
+          $binary = Join-Path (Resolve-Path dist) "$($env:ASSET_NAME).exe"
+          go build -trimpath -buildvcs=false -ldflags '-s -w' -o $binary .
+          if ((& $binary --version) -ne "mongo-cli $($env:RELEASE_VERSION)") {
+            throw 'Unexpected executable version'
+          }
+          & $binary shell --help
+      - name: Build, archive, and run the Unix executable
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(go env GOOS)/$(go env GOARCH)" = "$TARGET_OS/$TARGET_ARCH"
+          mkdir -p dist package check
+          go build -trimpath -buildvcs=false -ldflags '-s -w' -o package/mongo-cli .
+          chmod 755 package/mongo-cli
+          cp THIRD_PARTY_NOTICES.txt package/
+          tar -czf "dist/$ASSET_NAME.tar.gz" -C package mongo-cli THIRD_PARTY_NOTICES.txt
+          tar -xzf "dist/$ASSET_NAME.tar.gz" -C check
+          test -x check/mongo-cli
+          test "$(check/mongo-cli --version)" = "mongo-cli $RELEASE_VERSION"
+          check/mongo-cli shell --help
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ env.ASSET_NAME }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7
